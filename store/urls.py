@@ -9,5 +9,5 @@ urlpatterns = [
     path('brands/', views.BrandListView.as_view()),
     path('brands/<int:id>/', views.BrandDetailView.as_view()),
     path('cart/', views.CartListView.as_view()),
-    path('cart/buy/', views.CartBuyView.as_view()),
+    path('orders/', views.OrderListView.as_view()),
 ]

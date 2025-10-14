@@ -1,48 +1,113 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from django.contrib.auth.models import User
+from django.contrib.auth import authenticate
+from rest_framework_simplejwt.tokens import RefreshToken
 from .models import Product, Category, Brand, Cart
+from .serializers import ProductSerializer, CategorySerializer, BrandSerializer, CartSerializer
+import logging
+
+logger = logging.getLogger(__name__)
+
+class AdminProductView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        serializer = ProductSerializer(data=request.data)
+        if serializer.is_valid():
+            product = serializer.save()
+            return Response(ProductSerializer(product).data)
+        return Response(serializer.errors)
+
+
+class AdminCategoryView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        serializer = CategorySerializer(data=request.data)
+        if serializer.is_valid():
+            category = serializer.save()
+            return Response(CategorySerializer(category).data)
+        return Response(serializer.errors)
+
+
+class RegisterView(APIView):
+    def post(self, request):
+        username = request.data.get('username')
+        email = request.data.get('email')
+        password = request.data.get('password')
+        password_check = request.data.get('password_check')
+
+        if not username or not email or not password:
+            return Response({'error': 'All fields required'}, status=400)
+
+        if password != password_check:
+            return Response({'error': 'Passwords do not match'}, status=400)
+
+        if User.objects.filter(username=username).exists():
+            return Response({'error': 'Username exists'}, status=400)
+
+        user = User.objects.create_user(username=username, email=email, password=password)
+        return Response({'message': 'User created', 'username': user.username})
+
+
+class LoginView(APIView):
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
+
+        user = authenticate(username=username, password=password)
+
+        if user:
+            refresh = RefreshToken.for_user(user)
+            return Response({
+                'access': str(refresh.access_token),
+                'refresh': str(refresh)
+            })
+        return Response({'error': 'Invalid credentials'}, status=401)
+
+
+class LogoutView(APIView):
+    def post(self, request):
+        return Response({'message': 'Logged out'})
 
 
 class ProductListView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
+        logger.info(f"User {request.user.username} viewed products")
         products = Product.objects.all()
-        data = []
-        for product in products:
-            data.append({
-                'id': product.id,
-                'name': product.name,
-                'price': str(product.price),
-                'stock': product.stock,
-                'category': product.category.name,
-                'brand': product.brand.name
-            })
-        return Response(data)
+        serializer = ProductSerializer(products, many=True)
+        return Response(serializer.data)
 
     def post(self, request):
-        product = Product.objects.create(
-            name=request.data['name'],
-            price=request.data['price'],
-            stock=request.data['stock'],
-            category_id=request.data['category_id'],
-            brand_id=request.data['brand_id']
-        )
-        return Response({
-            'id': product.id,
-            'name': product.name
-        })
+        logger.info(f"User {request.user.username} creating product")
+        serializer = ProductSerializer(data=request.data)
+        if serializer.is_valid():
+            product = serializer.save()
+            logger.info(f"Product {product.name} created by {request.user.username}")
+            return Response(ProductSerializer(product).data)
+        logger.warning(f"Product creation failed: {serializer.errors}")
+        return Response(serializer.errors)
 
 
 class ProductDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request, id):
         product = Product.objects.get(id=id)
-        return Response({
-            'id': product.id,
-            'name': product.name,
-            'price': str(product.price),
-            'stock': product.stock,
-            'category': product.category.name,
-            'brand': product.brand.name
-        })
+        serializer = ProductSerializer(product)
+        return Response(serializer.data)
+
+    def put(self, request, id):
+        product = Product.objects.get(id=id)
+        serializer = ProductSerializer(product, data=request.data)
+        if serializer.is_valid():
+            product = serializer.save()
+            return Response(ProductSerializer(product).data)
+        return Response(serializer.errors)
 
     def delete(self, request, id):
         product = Product.objects.get(id=id)
@@ -51,27 +116,30 @@ class ProductDetailView(APIView):
 
 
 class CategoryListView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         categories = Category.objects.all()
-        data = []
-        for category in categories:
-            data.append({
-                'id': category.id,
-                'name': category.name
-            })
-        return Response(data)
-
-    def post(self, request):
-        category = Category.objects.create(
-            name=request.data['name']
-        )
-        return Response({
-            'id': category.id,
-            'name': category.name
-        })
+        serializer = CategorySerializer(categories, many=True)
+        return Response(serializer.data)
 
 
 class CategoryDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, id):
+        category = Category.objects.get(id=id)
+        serializer = CategorySerializer(category)
+        return Response(serializer.data)
+
+    def put(self, request, id):
+        category = Category.objects.get(id=id)
+        serializer = CategorySerializer(category, data=request.data)
+        if serializer.is_valid():
+            category = serializer.save()
+            return Response(CategorySerializer(category).data)
+        return Response(serializer.errors)
+
     def delete(self, request, id):
         category = Category.objects.get(id=id)
         if Product.objects.filter(category=category).exists():
@@ -81,27 +149,30 @@ class CategoryDetailView(APIView):
 
 
 class BrandListView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         brands = Brand.objects.all()
-        data = []
-        for brand in brands:
-            data.append({
-                'id': brand.id,
-                'name': brand.name
-            })
-        return Response(data)
-
-    def post(self, request):
-        brand = Brand.objects.create(
-            name=request.data['name']
-        )
-        return Response({
-            'id': brand.id,
-            'name': brand.name
-        })
+        serializer = BrandSerializer(brands, many=True)
+        return Response(serializer.data)
 
 
 class BrandDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, id):
+        brand = Brand.objects.get(id=id)
+        serializer = BrandSerializer(brand)
+        return Response(serializer.data)
+
+    def put(self, request, id):
+        brand = Brand.objects.get(id=id)
+        serializer = BrandSerializer(brand, data=request.data)
+        if serializer.is_valid():
+            brand = serializer.save()
+            return Response(BrandSerializer(brand).data)
+        return Response(serializer.errors)
+
     def delete(self, request, id):
         brand = Brand.objects.get(id=id)
         if Product.objects.filter(brand=brand).exists():
@@ -111,32 +182,25 @@ class BrandDetailView(APIView):
 
 
 class CartListView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         user_id = request.GET.get('user_id', 1)
         cart_items = Cart.objects.filter(user_id=user_id, is_ordered=False)
-        data = []
-        for item in cart_items:
-            data.append({
-                'id': item.id,
-                'product_id': item.product.id,
-                'product_name': item.product.name,
-                'price': str(item.product.price),
-                'quantity': item.quantity
-            })
-        return Response(data)
+        serializer = CartSerializer(cart_items, many=True)
+        return Response(serializer.data)
 
     def post(self, request):
-        cart_item = Cart.objects.create(
-            user_id=request.data['user_id'],
-            product_id=request.data['product_id'],
-            quantity=request.data.get('quantity', 1)
-        )
-        return Response({
-            'id': cart_item.id
-        })
+        serializer = CartSerializer(data=request.data)
+        if serializer.is_valid():
+            cart_item = serializer.save()
+            return Response(CartSerializer(cart_item).data)
+        return Response(serializer.errors)
 
 
-class CartBuyView(APIView):
+class OrderListView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def post(self, request):
         user_id = request.data['user_id']
         cart_items = Cart.objects.filter(user_id=user_id, is_ordered=False)
